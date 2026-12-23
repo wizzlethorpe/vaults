@@ -27,7 +27,7 @@ The box above is the `foundry-install` code block. It links to the reader's own 
 
 | Source | Foundry object |
 |---|---|
-| Each folder | One `JournalEntry` with one `JournalEntryPage` per `.md` page in it, foldered to match the vault |
+| Each folder | One `JournalEntry` with one `JournalEntryPage` per `.md` page in it, foldered to match the vault. A folder whose `index.md` names a `JournalEntry` UUID in `foundry.source` builds its entry as a graft of that journal |
 | `image:` (or the discovered cover) | Downloaded into `vaults/<vault>/` |
 | `[[Other Page]]` | `@UUID[JournalEntry.<entry>.JournalEntryPage.<page>]{label}` |
 | Audio, PDFs, other passthroughs | Downloaded alongside images |
@@ -36,7 +36,7 @@ The box above is the `foundry-install` code block. It links to the reader's own 
 | `foundry.source: <file>.json` with `foundry.type: <Type>` | A document of that type, built on a file fetched to the reader's machine (see [Moulinette](#moulinette-assets-and-scenes-from-the-readers-own-library)) |
 | `foundry.sync: false` | The page reaches neither the journal nor a document |
 | `foundry.journal: false` | The page's document is built but the page gets no journal page |
-| `foundry.page` | A deep-merge overlay on the page's journal page, such as `type: map` with `system: { code: "1.0" }` for a dnd5e Map Location. Pages with a `system.code` follow the folder's index in code order. `@vault/` and `@moulinette/` references are not rewritten here |
+| `foundry.page` | A deep-merge overlay on the page's journal page, such as `type: map` with `system: { code: "1.0" }` for a dnd5e Map Location. Pages with a `system.code` follow the folder's index in code order. An `_id` here pins the journal page's id. `@vault/` and `@moulinette/` references are not rewritten here |
 | `foundry.embed: false` | The page's article is not written into its document's description |
 | `foundry.folder` | A `/`-separated folder path the document files under, independent of where the page lives |
 | `foundry.patch` | A deep-merge overlay on the document. `"@vault/PATH"` strings become the path the file lands at |
@@ -60,7 +60,7 @@ foundry:
 
 The folder builds one JournalEntry named for it. Its index reads first, then the pages that carry a `system.code` in code order, then the rest by title. Quote the code: YAML reads an unquoted `1.10` as the number 1.1, and a code that is not a string is ordered by title. A map note in the scene's `patch_json` names a location as `entryId: "@vault/Scenes/Gnome Bank/Market"`, and the build fills in both the entry and the page.
 
-The build keeps three things its own whatever `foundry.page` says: the page's id, its sort order, and its default ownership, which the page's role and `foundry.player_role` decide. Per-user ownership a note states is kept. The note's body is the page's text. A `text` stated in `foundry.page` replaces it without the link rewriting and secret handling the body gets, so leave it out.
+The build keeps one thing its own whatever `foundry.page` says: the page's default ownership, which the page's role and `foundry.player_role` decide. An `_id` in `foundry.page` pins the journal page's id and a `sort` fixes its place in the entry; otherwise the build derives the id and orders pages as the folder does. Per-user ownership a note states is kept. The note's body is the page's text. A `text` stated in `foundry.page` replaces it without the link rewriting and secret handling the body gets, so leave it out.
 
 ## Documents from `foundry.source`
 
@@ -177,7 +177,24 @@ foundry:
 game.scenes.get("mossfootHall0001").view();
 ```
 
-The folder's `JournalEntry` id is shared by every page in that folder, so it cannot be pinned per page. Changing a pinned id between builds leaves anything already imported under the old id; delete it by hand.
+The folder's `JournalEntry` id is shared by every page in that folder and is always derived. Changing a pinned id between builds leaves anything already imported under the old id; delete it by hand.
+
+### A folder that edits another module's journal
+
+A folder's `index.md` may name a `JournalEntry` from a compendium in `foundry.source`. The folder's entry then builds as a graft of that journal: the pages in the folder are written over it, and a page whose `foundry.page._id` is one of the journal's own page ids replaces that page instead of adding one. The rest of the journal's pages stay as the module shipped them. This is how a vault keeps an editable copy of an adventure's notes and reads the edited journal in Foundry.
+
+```yaml
+# Adventure/index.md
+foundry:
+  source: Compendium.some-module.journals.JournalEntry.kwSVqOJE1IsMgVJU
+```
+
+```yaml
+# Adventure/Old Shrine.md
+foundry:
+  page:
+    _id: 4Ovpaq7LlwjYuOlg
+```
 
 ---
 

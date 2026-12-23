@@ -287,8 +287,8 @@ export function secretRoles(opts: GraftOptions): Set<string> {
 interface VaultIdTargets {
   /** Page path to the id of the document it makes. */
   docs: Map<string, string>;
-  /** Pages that make a journal page. */
-  journals: Set<string>;
+  /** Page path to the id of the journal page it makes. */
+  journals: Map<string, string>;
 }
 
 /**
@@ -315,11 +315,10 @@ export function resolveVaultIds<T>(
     const entry = out["entryId"];
     if (typeof entry === "string" && entry.startsWith("@vault/")) {
       const page = pageOf(entry);
-      if (!targets.journals.has(page)) {
-        warnings.push(`${path}: a map note points at "${page}", which makes no journal page in this build`);
-      }
+      const id = targets.journals.get(page);
+      if (!id) warnings.push(`${path}: a map note points at "${page}", which makes no journal page in this build`);
       out["entryId"] = entryId(opts.vaultId, folderOf(page));
-      out["pageId"] = pageId(opts.vaultId, page);
+      out["pageId"] = id ?? pageId(opts.vaultId, page);
     }
     const actor = out["actorId"];
     if (typeof actor === "string" && actor.startsWith("@vault/")) {
@@ -336,10 +335,10 @@ export function resolveVaultIds<T>(
 /** Which of these pages make a document, and which a journal page. */
 function vaultIdTargets(pages: Page[], opts: GraftOptions): VaultIdTargets {
   const docs = new Map<string, string>();
-  const journals = new Set<string>();
+  const journals = new Map<string, string>();
   for (const p of pages) {
     if (p.foundry?.sync === false) continue;
-    if (p.foundry?.journal !== false) journals.add(p.path);
+    if (p.foundry?.journal !== false) journals.set(p.path, journalPageId(p, opts.vaultId));
     if (pageDocumentType(p.foundry)) docs.set(p.path, pinnedId(p.foundry?.patch) ?? instanceId(opts.vaultId, p.path));
   }
   return { docs, journals };
@@ -355,6 +354,21 @@ export function documentFolder(page: { path: string; foundry?: { folder?: string
 
 /** `"Characters/Nobles/Marlo.md"` to `"Characters/Nobles"`, or undefined at the root. */
 const graftFolder = (folder: string): string | undefined => folder || undefined;
+
+/** The id a page's journal page carries: pinned by `foundry.page._id`, or derived. */
+export const journalPageId = (page: Page, vaultId: string): string =>
+  pinnedId(pagePatch(page)) ?? pageId(vaultId, page.path);
+
+/**
+ * The journal a folder's entry grafts onto: a JournalEntry UUID named by the
+ * folder's `index.md` in `foundry.source`. Pages pinned to that journal's page
+ * ids then merge over its pages instead of adding to them.
+ */
+export function journalSource(page: Page): string | null {
+  if (!/(^|\/)index\.md$/i.test(page.path)) return null;
+  const base = sourceOf(page.foundry?.source);
+  return base && isUuid(base) && documentTypeOf(base) === "JournalEntry" ? base : null;
+}
 
 /**
  * One JournalEntry per directory, every `.md` in it an embedded page.
@@ -396,9 +410,11 @@ export function journalEntries(pages: Page[], opts: GraftOptions): GraftEntry[] 
       });
       // The page's role decides who reads it, so a note states per-user ownership at most, never the default.
       const ownership = { ...(out["ownership"] as Record<string, unknown> | undefined), default: observable(page, opts) ? OBSERVER : NONE };
-      // Wikilinks and map notes resolve to this _id; sort is the folder order above.
-      return { ...out, ownership, _id: pageId(opts.vaultId, page.path), sort: (i + 1) * 100 };
+      // Wikilinks and map notes resolve to this _id; a stated sort wins over the folder order above.
+      const sort = typeof out["sort"] === "number" ? out["sort"] : (i + 1) * 100;
+      return { ...out, ownership, _id: journalPageId(page, opts.vaultId), sort };
     });
+    const source = sorted.map(journalSource).find((s) => s !== null);
 
     // A player needs to see the entry before per-page ownership can matter, so
     // an entry holding anything visible is observable and hides the rest.
@@ -412,6 +428,7 @@ export function journalEntries(pages: Page[], opts: GraftOptions): GraftEntry[] 
         ownership: { default: anyVisible ? OBSERVER : NONE },
         pages: journalPages,
       },
+      ...(source ? { source } : {}),
     });
   }
   return entries;
@@ -433,7 +450,7 @@ export function documentEntries(
 
   for (const page of pages) {
     const spec = page.foundry;
-    if (!spec?.source || spec.sync === false) continue;
+    if (!spec?.source || spec.sync === false || journalSource(page)) continue;
 
     const base = sourceOf(spec.source);
     if (!base) {
@@ -620,7 +637,7 @@ export function linkIndex(pages: Page[], opts: GraftOptions): LinkIndex {
     }
     if (page.foundry?.journal !== false) {
       target.entry = entryId(opts.vaultId, folderOf(page.path));
-      target.page = pageId(opts.vaultId, page.path);
+      target.page = journalPageId(page, opts.vaultId);
     }
     if (target.doc || target.page) targets.set(page.path, target);
   }

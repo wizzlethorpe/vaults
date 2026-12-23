@@ -67,6 +67,34 @@ describe("journal entries", () => {
     assert.deepEqual(ids(pair)[0], ids([pair[1]!])[0], "a.md first");
   });
 
+  it("grafts a folder onto the journal its index names, pages pinned to that journal's page ids", () => {
+    const source = "Compendium.mad-drakehall.mad-drakehall-journals.JournalEntry.kwSVqOJE1IsMgVJU";
+    const pages = [
+      page("Module/index.md", { foundry: { source } }),
+      page("Module/Old Shrine.md", { foundry: { page: { _id: "4Ovpaq7LlwjYuOlg" } } }),
+      page("Module/Our Addition.md"),
+    ];
+    const [entry] = journalEntries(pages, opts);
+    assert.equal(entry!.source, source);
+    assert.equal(entry!.id, entryId("marlo", "Module"));
+    const ids = (entry!.patch["pages"] as Array<{ _id: string }>).map((p) => p._id);
+    assert.deepEqual(ids, [pageId("marlo", "Module/index.md"), "4Ovpaq7LlwjYuOlg", pageId("marlo", "Module/Our Addition.md")]);
+    assert.deepEqual(documentEntries(pages, opts).entries, [], "the index's source is the folder's, not a second document");
+    assert.equal(linkIndex(pages, opts).targets.get("Module/Old Shrine.md")!.page, "4Ovpaq7LlwjYuOlg", "links land on the pinned page");
+  });
+
+  it("points a map note at a pinned page id", () => {
+    const pages = [
+      page("Module/Old Shrine.md", { foundry: { page: { _id: "4Ovpaq7LlwjYuOlg" } } }),
+      page("Maps/Redridge.md", { foundry: { source: "Scene", patch: { _id: "redridgeScene000", notes: [{ entryId: "@vault/Module/Old Shrine" }] } } }),
+    ];
+    const { entries, warnings } = documentEntries(pages, opts);
+    assert.deepEqual(warnings, []);
+    const [note] = entries[0]!.patch["notes"] as Array<{ entryId: string; pageId: string }>;
+    assert.equal(note!.entryId, entryId("marlo", "Module"));
+    assert.equal(note!.pageId, "4Ovpaq7LlwjYuOlg");
+  });
+
   it("lets a note be a system's own page type, keeping its body and the id links reach it by", () => {
     const market = page("Scenes/Bank/Market.md", { foundry: { page: { type: "map", system: { code: "1.0" }, title: { show: true }, _id: "somethingElse000", sort: 5 } } });
     const [entry] = journalEntries([market], opts);
@@ -75,8 +103,8 @@ describe("journal entries", () => {
     assert.deepEqual(made!.system, { code: "1.0" });
     assert.deepEqual(made!.title, { show: true, level: 1 }, "what the note states wins, and the rest is filled in");
     assert.equal(made!.text.content, "<p>Market</p>");
-    assert.equal(made!._id, pageId("marlo", "Scenes/Bank/Market.md"));
-    assert.equal(made!.sort, 100);
+    assert.equal(made!._id, "somethingElse000", "a stated _id pins the page");
+    assert.equal(made!.sort, 5, "a stated sort wins over the folder order");
     assert.deepEqual(market.foundry!.page, { type: "map", system: { code: "1.0" }, title: { show: true }, _id: "somethingElse000", sort: 5 }, "the page's own frontmatter is not written into");
   });
 
