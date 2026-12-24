@@ -204,14 +204,23 @@ const handleRequest = async (ctx) => {
   if (response.status === 404 && wantsHtml(request)) {
     const fallback = await env.ASSETS.fetch(new URL("/_variants/" + role + "/404.html", url.origin).toString());
     if (fallback.ok) {
-      return withCors(new Response(await fallback.text(), {
+      response = new Response(await fallback.text(), {
         status: 404,
         headers: { "Content-Type": "text/html; charset=utf-8" },
-      }), request);
+      });
     }
   }
-  return withCors(response, request);
+  return withCors(uncached(response), request);
 };
+
+// Pages serves assets with a public max-age, and the edge cache is keyed on
+// the URL alone: a 404 fetched anonymously was served to a logged-in reader
+// for four hours, and a reader's 200 would go to the next anonymous visitor.
+function uncached(response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-cache");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 // Headers for cross-origin fetches that carry a bearer. Origin: * is safe
 // because the bearer gates each file, not the origin.

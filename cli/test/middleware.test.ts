@@ -123,6 +123,21 @@ describe("generated auth middleware", () => {
     assert.equal(await res.text(), "/_variants/public/secret");
   });
 
+  it("forbids shared caches on every gated response, found or not", async () => {
+    // The edge caches by URL alone, so a public max-age from Pages would hand
+    // one role's answer to the next visitor.
+    const served = {
+      fetch: (req: Request | string) => new Response(null, {
+        status: String(typeof req === "string" ? req : req.url).endsWith("/missing") ? 404 : 200,
+        headers: { "Cache-Control": "public, max-age=14400, must-revalidate" },
+      }),
+    };
+    for (const path of ["/secret", "/missing"]) {
+      const res = await call(mw, "https://v.example" + path, { headers: { Cookie: dmCookie } }, { ASSETS: served });
+      assert.equal(res.headers.get("Cache-Control"), "private, no-cache", path);
+    }
+  });
+
   it("404s a direct hit on _variants, whatever the role", async () => {
     // Without this, anyone could fetch any tier's pages by guessing a role.
     const res = await call(mw, "https://v.example/_variants/dm/secret", { headers: { Cookie: dmCookie } });
